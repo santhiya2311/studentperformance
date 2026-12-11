@@ -1,0 +1,75 @@
+import numpy as np
+import pandas as pd
+
+np.random.seed(42)
+n = 120
+
+study_hours = np.round(np.clip(np.random.normal(14, 5, n), 2, 28), 1)
+attendance_pct = np.round(np.clip(np.random.normal(86, 9, n), 55, 100), 1)
+prior_gpa = np.round(np.clip(np.random.normal(3.1, 0.5, n), 1.5, 4.0), 2)
+
+noise = np.random.normal(0, 4.5, n)
+final_score = np.round(
+    np.clip(
+        28 + 1.55 * study_hours + 0.25 * attendance_pct + 6.0 * prior_gpa + noise,
+        0,
+        100,
+    ),
+    1,
+)
+
+# Inject two extreme test values for demonstration
+final_score[3] = 36.0
+final_score[17] = 99.5
+
+df = pd.DataFrame({
+    "student_id": [f"S{i+1:03d}" for i in range(n)],
+    "study_hours_wk": study_hours,
+    "attendance_pct": attendance_pct,
+    "prior_gpa": prior_gpa,
+    "final_score": final_score,
+})
+
+df["performance_tier"] = pd.cut(
+    df["final_score"],
+    bins=[-1, 69, 84, 100],
+    labels=["Needs Support (<70)", "Good (70-84)", "High Achiever (85+)"],
+)
+
+desc = df[["study_hours_wk", "attendance_pct", "prior_gpa", "final_score"]].describe().T
+desc["median"] = df[["study_hours_wk", "attendance_pct", "prior_gpa", "final_score"]].median()
+desc = desc[["count", "mean", "median", "std", "min", "max"]]
+
+corr = (
+    df[["study_hours_wk", "attendance_pct", "prior_gpa", "final_score"]]
+    .corr()["final_score"]
+    .drop("final_score")
+)
+
+tier_summary = (
+    df.groupby("performance_tier", observed=False)
+    .agg(
+        students=("student_id", "count"),
+        avg_score=("final_score", "mean"),
+        avg_study_hrs=("study_hours_wk", "mean"),
+        avg_attendance=("attendance_pct", "mean"),
+    )
+    .round(2)
+)
+
+q1, q3 = df["final_score"].quantile([0.25, 0.75])
+iqr = q3 - q1
+lower_fence, upper_fence = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+outliers = df[(df["final_score"] < lower_fence) | (df["final_score"] > upper_fence)][
+    ["student_id", "study_hours_wk", "attendance_pct", "prior_gpa", "final_score"]
+]
+
+print("--- DESCRIPTIVE STATISTICS ---")
+print(desc.round(2).to_string())
+print("\n--- CORRELATION WITH FINAL SCORE ---")
+print(corr.round(3).to_string())
+print("\n--- SUMMARY BY PERFORMANCE TIER ---")
+print(tier_summary.to_string())
+print(f"\nIQR fences for final_score: [{lower_fence:.2f}, {upper_fence:.2f}]")
+print("--- OUTLIERS ---")
+print(outliers.to_string(index=False))
